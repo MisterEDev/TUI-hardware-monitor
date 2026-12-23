@@ -5,7 +5,7 @@ change.
 
 ## Current Phase
 
-- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented
+- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented; Features 03a/03b rolling histories and bar/sparkline readouts implemented
 
 ## Current Goal
 
@@ -45,6 +45,17 @@ change.
   - Added `[`/`]` (and hidden `-`/`+` aliases) interval controls clamped to 0.25s–5.0s, replacing the existing timer cleanly on change.
   - Added `tests/test_app.py` using Textual `run_test()` pilot and mocked `prime_cpu_counter`/`collect_snapshot` covering initial render, pause/resume call suppression, interval bounds, and clean `q` shutdown.
   - Verified `pytest tests/test_app.py` passes (4 tests) and full `pytest tests/` passes (15 tests).
+- **Feature 03a: Rolling CPU & GPU History Buffers**
+  - Added `src/hw_tui/history.py` with a validated `HistoryBuffer` backed by `collections.deque(maxlen=capacity)`, exposing ordered samples, latest value, append/clear, and capacity checks.
+  - Wired `HardwareMonitorApp` to record aggregate and per-core CPU load plus per-GPU load/temperature into in-memory histories on non-paused ticks; added `clear_history()` for a clean reset.
+  - Added `tests/test_history.py` covering capacity validation, ordering, eviction, `None` samples, empty-buffer behavior, and clearing; added an app integration test verifying paused ticks do not record history.
+  - Verified `pytest tests/test_history.py` passes without hardware dependencies and full `pytest tests/` passes (24 tests).
+- **Feature 03b: Utilization Bars & Sparkline Readouts**
+  - Added terminal-safe `format_bar()` and `format_sparkline()` helpers in `models.py` using `█`/`░` and `▁▂▃▄▅▆▇█`, with value clamping to `[0.0, 100.0]`, `N/A` handling, missing-sample gaps, and width clamping.
+  - Added a compact `Bar` column to `#cpu_table` and load/temperature bar and sparkline summaries to `#gpu_panel`, sourced from the Feature 03a histories.
+  - Added semantic `state-success`, `state-accent`, and `state-error` TCSS classes and applied them to CPU/GPU panels based on utilization thresholds without inline ANSI escapes.
+  - Added `tests/test_bars.py` covering 0%, 100%, `None`/`N/A`, clamping, narrow/zero widths, ordering, and missing samples; added an 80x24 16-core render test confirming no horizontal clipping.
+  - Verified `pytest tests/test_bars.py` passes (8 tests) and full `pytest tests/` passes (33 tests).
 
 ## In Progress
 
@@ -54,18 +65,19 @@ change.
 
 - Verify editable install and telemetry in a native Windows `.venv`.
 - Add tests for formatting helpers and collector edge cases as UI needs arise.
-- Consider optional snapshot/CSV/JSONL export and history sparklines after v1 verification.
+- Consider optional snapshot/CSV/JSONL export after v1 verification.
 
 ## Open Questions
 
 - Should a multi-vendor/LibreHardwareMonitor GPU adapter be added after the NVIDIA path, or remain out of v1 scope?
-- Should sparkline/history buffers be added after the side-by-side CPU table + GPU panel layout?
 
 ## Architecture Decisions
 
 - **Windows-first development**: Developing in native Windows before Linux/WSL avoids WSL virtualization quirks around per-core clocks and GPU sensors while keeping the UI decoupled.
 - **Explicit snapshot dataclasses & guarded GPU imports**: Isolating `psutil` and optional `nvidia-ml-py` calls in `collector.py` prevents missing drivers or permission errors from crashing Textual rendering.
 - **`src/` layout + `pyproject.toml` script entrypoint**: Enables editable installs (`pip install -e .`) and a clean `hw-tui` CLI command.
+- **In-memory ring buffers in app layer**: `HistoryBuffer` keeps recent CPU/GPU samples bounded with `deque(maxlen=capacity)` and stays inside `HardwareMonitorApp`, leaving snapshot dataclasses immutable and avoiding disk persistence.
+- **Terminal-safe presentation helpers**: Bar and sparkline strings are produced by pure helpers in `models.py` with clamped values/widths, while semantic color states stay in TCSS classes rather than inline ANSI escapes.
 
 ## Session Notes
 
@@ -75,4 +87,6 @@ change.
 - `hw-tui` is registered in the environment and its `hw_tui.app:main` entrypoint now resolves to the Textual shell.
 - Feature 02b verified with headless Textual snapshots (populated, repeated ticks, missing GPU metrics, empty GPU list) and existing collector tests.
 - Feature 02c pilot tests pass entirely with mocked collectors; `pytest tests/` now reports 15 passing tests.
+- Feature 03a history tests require no hardware access; `pytest tests/` now reports 24 passing tests.
+- Feature 03b bar/sparkline helper tests pass with no hardware access, and the 16-core headless render fits an 80x24 pane without horizontal clipping; `pytest tests/` now reports 33 passing tests.
 - Linux/WSL backend adapters are deferred until the Windows collector and Textual layout are working.

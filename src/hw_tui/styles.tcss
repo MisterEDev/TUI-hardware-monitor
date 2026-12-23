@@ -46,10 +46,31 @@ Footer {
 
 #gpu-panel {
     width: 1fr;
-    min-width: 24;
+    min-width: 27;
     height: 1fr;
     padding: 1;
     background: $bg-surface;
     border: round $border-default;
     color: $text-primary;
+}
+
+#cpu-panel.state-success,
+#cpu_table.state-success,
+#gpu-panel.state-success {
+    border: round $state-success;
+    color: $state-success;
+}
+
+#cpu-panel.state-accent,
+#cpu_table.state-accent,
+#gpu-panel.state-accent {
+    border: round $accent-primary;
+    color: $accent-primary;
+}
+
+#cpu-panel.state-error,
+#cpu_table.state-error,
+#gpu-panel.state-error {
+    border: round $state-error;
+    color: $state-error;
 }
