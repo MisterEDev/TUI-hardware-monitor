@@ -104,7 +104,7 @@ class HardwareMonitorApp(App[None]):
         snapshot = collect_snapshot()
         self.latest_snapshot = snapshot
         self._record_history(snapshot)
-        self._render_cpu(snapshot.cores)
+        self._render_cpu(snapshot.cores, snapshot.cpu_name)
         self._render_gpu(snapshot.gpus)
 
     def clear_history(self) -> None:
@@ -230,9 +230,13 @@ class HardwareMonitorApp(App[None]):
             histories[key] = history
         return history
 
-    def _render_cpu(self, cores: list[CoreSample]) -> None:
+    def _render_cpu(
+        self, cores: list[CoreSample], cpu_name: str | None = None
+    ) -> None:
         table = self.query_one("#cpu_table", DataTable)
         panel = self.query_one("#cpu-panel", Container)
+        cpu_label = cpu_name or "CPU"
+        panel.border_title = f"{cpu_label} ({len(cores)} cores)"
         average_load = (
             sum(core.load_pct for core in cores) / len(cores) if cores else None
         )

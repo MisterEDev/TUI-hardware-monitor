@@ -13,9 +13,9 @@
 ## System Boundaries
 
 - `src/hw_tui/` — Application package root and CLI entrypoint (`app.py:main`)
-- `src/hw_tui/models.py` — Typed snapshot dataclasses (`CoreSample`, `GpuSample`, `HardwareSnapshot`)
-- `src/hw_tui/collector.py` — Hardware polling, default backend wiring, and platform/sensor adapter logic (isolated from UI)
-- `src/hw_tui/backends/` — Narrow `TelemetryBackend` contract, capability flags, deterministic merging registry, and opt-in Windows sensor fallback (`windows_sensors.py`)
+- `src/hw_tui/models.py` — Typed snapshot dataclasses (`CoreSample`, `GpuSample`, `HardwareSnapshot` with optional `cpu_name`)
+- `src/hw_tui/collector.py` — Hardware polling, cached CPU model name resolution, default backend wiring, and platform/sensor adapter logic (isolated from UI)
+- `src/hw_tui/backends/` — Narrow `TelemetryBackend` contract, capability flags, deterministic merging registry, Linux/WSL platform detection with sysfs CPU backend and `/proc/cpuinfo` CPU name parsing (`linux.py`), and opt-in Windows sensor fallback (`windows_sensors.py`)
 - `src/hw_tui/exporter.py` — Opt-in CSV/JSONL snapshot serialization and atomic file writing
 - `tests/` — Unit and smoke tests for collectors, backend registry, fallbacks, snapshot formatting, and exports
 
@@ -34,5 +34,5 @@
 
 1. Hardware polling and vendor SDK calls never run directly inside Textual widget rendering or event callbacks.
 2. Missing GPU drivers, unsupported `psutil` frequency queries, or permission errors degrade gracefully to `N/A` / empty lists instead of crashing the TUI.
-3. All cross-platform or WSL/Linux detection stays confined to the collector boundary so the UI layer remains unchanged.
+3. All cross-platform or WSL/Linux detection stays confined to `backends/` (with platform label wiring in the collector boundary) so the UI layer remains unchanged.
 4. CPU counter priming and non-blocking polling (`interval=None`) are preserved so the refresh loop stays responsive.

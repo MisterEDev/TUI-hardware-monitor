@@ -42,6 +42,7 @@ class HardwareSnapshot:
     platform_label: str
     cores: list[CoreSample]
     gpus: list[GpuSample]
+    cpu_name: str | None = None
 
 
 def format_pct(value: float | None) -> str:

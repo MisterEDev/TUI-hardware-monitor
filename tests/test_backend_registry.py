@@ -67,7 +67,10 @@ class ReadError(Exception):
     pass
 
 
-def test_default_backends_have_deterministic_order_and_capabilities() -> None:
+def test_default_backends_have_deterministic_order_and_capabilities(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(collector.platform, "system", lambda: "Windows")
     backends = collector.default_backends()
 
     assert [backend.name for backend in backends] == ["psutil-cpu", "nvidia-nvml"]

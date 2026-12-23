@@ -5,11 +5,11 @@ change.
 
 ## Current Phase
 
-- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented; Features 03a/03b rolling histories and bar/sparkline readouts implemented; Features 04a/04b export serializers, keybinding, and status feedback implemented; Feature 05a collector protocol and backend registry implemented; Feature 05b opt-in Windows sensor fallback adapter implemented
+- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented; Features 03a/03b rolling histories and bar/sparkline readouts implemented; Features 04a/04b export serializers, keybinding, and status feedback implemented; Feature 05a collector protocol and backend registry implemented; Feature 05b opt-in Windows sensor fallback adapter implemented; Feature 06a Linux/WSL detection and Linux CPU backend implemented; Feature 06b WSL GPU `nvidia-smi` fallback and cross-platform README implemented; Fix 01 CPU model name display implemented
 
 ## Current Goal
 
-- Verify the full `hw-tui` workflow and telemetry in a native Windows `.venv`.
+- Verify the full `hw-tui` workflow and telemetry in a native Windows `.venv`, and perform cross-platform smoke checks against the finalized README instructions.
 
 ## Completed
 
@@ -85,6 +85,28 @@ change.
   - Added optional `source` labeling to frozen `GpuSample` (default `None` preserving 01c/04b behavior) and preserved source labels during registry deduplication/merging.
   - Added `tests/test_windows_sensors.py` covering disabled-by-default/env opt-in, missing WMI/provider fallbacks, malformed payload sanitization, immutability, source labeling, provider failures, fake WMI sensor grouping, and registry merging.
   - Verified `pytest tests/test_windows_sensors.py` passes (16 tests) and full `pytest tests/` passes (76 tests) without Windows privileges or hardware dependencies.
+- **Feature 06a: Linux & WSL Detection + CPU Backend**
+  - Added `src/hw_tui/backends/linux.py` with `LinuxCpuBackend`, WSL detection via `WSL_DISTRO_NAME` or `"microsoft"` in `/proc/version`, and `platform_label()` returning `Windows`, `Linux`, or `WSL`.
+  - Implemented non-blocking Linux CPU reads (`psutil.cpu_percent(interval=None, percpu=True)`) with `scaling_cur_freq` kHz-to-MHz sysfs parsing, then `psutil.cpu_freq()` per-core/aggregate fallback, then `None`; all file reads degrade safely on `OSError`.
+  - Added `/proc/cpuinfo` parsing helpers and registered `LinuxCpuBackend` automatically in `collector.default_backends()` on non-Windows platforms while leaving the Windows backend list/order unchanged.
+  - Wired `collect_snapshot()` to surface `WSL` vs `Linux` vs `Windows` in `HardwareSnapshot.platform_label` through the backends layer only (no OS checks in `app.py`/`models.py`).
+  - Added `tests/test_linux_backend.py` using monkeypatched/fake `/proc` and sysfs payloads with no live `/proc` reads, covering WSL detection, platform labels, sysfs conversion, fallbacks, OSError safety, backend registration, and Linux snapshot integration.
+  - Verified `pytest tests/test_linux_backend.py` passes (16 tests) and full `pytest tests/` passes (92 tests).
+- **Feature 06b: WSL GPU Fallback & Cross-Platform Verification**
+  - Extended `src/hw_tui/backends/linux.py` with defensive `nvidia-smi` CSV parsing and a guarded subprocess fallback (`timeout=1.0`, `shell=False`, `capture_output=True`, `text=True`, `check=False`); `[N/A]`, `[Not Supported]`, out-of-range, and unparseable fields normalize to `None`, while malformed rows are skipped.
+  - Added `read_linux_nvidia_gpus()` to probe NVML first and fall back to `nvidia-smi` only when NVML fails or returns no devices; missing binaries, timeouts, nonzero exits, and bad output degrade to `[]` while preserving frozen `GpuSample` immutability.
+  - Wired `NvidiaGpuBackend` to use the NVML-first/`nvidia-smi` fallback on Linux/WSL while leaving Windows GPU behavior unchanged.
+  - Updated `README.md` with concise Windows PowerShell, Linux, and WSL install/run instructions including optional NVIDIA extra setup.
+  - Added `tests/test_wsl_gpu.py` covering CSV normalization, defensive malformed/`N/A` parsing, bounded subprocess arguments, missing binary/timeout/nonzero failures, NVML-first precedence, fallback behavior, and Windows non-regression.
+  - Verified `pytest tests/test_wsl_gpu.py` passes (17 tests) and full `pytest tests/` passes (109 tests) without GPU hardware or an `nvidia-smi` binary.
+
+- **Fix 01: CPU Model Name Display**
+  - Added optional `cpu_name: str | None = None` as the last field on frozen `HardwareSnapshot`, preserving backward compatibility for existing callers/tests.
+  - Added `parse_cpu_model_name()` and `read_linux_cpu_name()` in `backends/linux.py` to read the first `/proc/cpuinfo` `model name` line safely, normalize whitespace, and fall back to `platform.processor()` or `None`.
+  - Added cached `collector.read_cpu_name()` (`lru_cache(maxsize=1)`) resolving Linux/WSL CPU names from procfs and Windows names from `PROCESSOR_IDENTIFIER` then `platform.processor()`, and wired `collect_snapshot()` to attach `cpu_name`.
+  - Updated `_render_cpu()` in `app.py` to set `#cpu-panel.border_title` to `<cpu_name or "CPU"> (<N> cores)`.
+  - Added `tests/test_cpu_name.py` covering snapshot default compatibility, procfs parsing/first-line selection/whitespace normalization, Linux and Windows fallbacks, caching, `None` outcomes, snapshot integration, and panel border titles for named/unavailable CPUs.
+  - Verified full `pytest tests/` passes (121 tests).
 
 ## In Progress
 
@@ -92,7 +114,8 @@ change.
 
 ## Next Up
 
-- Verify editable install and telemetry in a native Windows `.venv`.
+- Verify editable install and telemetry in a native Windows `.venv` with the Linux/WSL backend changes present.
+- Run cross-platform smoke checks from the README for Windows, Linux, and WSL.
 - Add tests for formatting helpers and collector edge cases as UI needs arise.
 
 ## Open Questions
@@ -110,6 +133,8 @@ change.
 - **Threaded user-triggered export in UI**: `e` dispatches directory creation and atomic writing to a Textual thread worker and reports results via `call_from_thread` into `#status_bar`, keeping disk failures from blocking or crashing the event loop.
 - **Narrow backend registry**: Primary psutil/NVML readers and future secondary sensor sources implement `TelemetryBackend`; `BackendRegistry` selects/merges in deterministic order, logs and skips failures, deduplicates GPU entries by normalized name while preserving explicit `None` values, and keeps `HardwareSnapshot` as the only collector-to-UI contract.
 - **Opt-in Windows sensor fallback**: `WindowsSensorBackend` is enabled only via `HW_TUI_ENABLE_WINDOWS_SENSORS` or explicit flag and Windows platform checks; LibreHardwareMonitor WMI runs behind guarded optional imports with no subprocesses, malformed payloads are sanitized to `None`/skipped, and secondary GPU samples carry `source` labels while default behavior remains unchanged when disabled.
+- **Backend-routed Linux/WSL support**: Linux/WSL environment detection and sysfs frequency preference live in `backends/linux.py`; `collector.default_backends()` selects `LinuxCpuBackend` before the psutil fallback on non-Windows systems, and `collect_snapshot()` requests the label from the backends layer so UI/models remain OS-agnostic and Windows behavior is unchanged.
+- **Bounded NVML-first Linux GPU fallback**: `NvidiaGpuBackend` keeps NVML as the primary GPU source on every platform, but on Linux/WSL falls back to a guarded `nvidia-smi` CSV query (`timeout=1.0`, `shell=False`) only when NVML fails or yields no devices; parsing degrades malformed/`N/A` fields to `None` and missing binaries/timeouts to `[]`.
 
 ## Session Notes
 
@@ -126,4 +151,7 @@ change.
 - Feature 04b export keybinding/status tests pass with mocked collectors and `tmp_path`; `pytest tests/` now reports 51 passing tests.
 - Feature 05a backend protocol/registry tests pass with zero hardware dependencies; `pytest tests/` now reports 60 passing tests.
 - Feature 05b Windows sensor fallback tests pass with fake WMI payloads and no Windows privileges; `pytest tests/` now reports 76 passing tests.
-- Linux/WSL backend adapters are deferred until the Windows collector and Textual layout are working.
+- Feature 06a Linux/WSL detection and Linux CPU backend tests pass using fake `/proc`/sysfs payloads without live reads; `pytest tests/` now reports 92 passing tests.
+- Feature 06b WSL GPU fallback tests pass with mocked subprocess/NVML payloads and no `nvidia-smi` binary; `pytest tests/` now reports 109 passing tests.
+- Fix 01 CPU model name resolution and panel border-title tests pass; `pytest tests/` now reports 121 passing tests.
+- README now documents Windows, Linux, and WSL install/run flows; remaining verification is native Windows `.venv` telemetry plus cross-platform smoke checks.

@@ -28,6 +28,7 @@
 - Normalize driver/SDK outputs into snapshot dataclasses before returning from any reader function.
 - Isolate optional dependencies (such as `nvidia-ml-py`) behind guarded imports and `try/except` blocks with clean `finally` cleanup (e.g., NVML shutdown).
 - Keep future Linux/WSL adapters behind the same collector interface so UI code does not branch on OS flags.
+- Keep external GPU command probes guarded with explicit `subprocess.run(timeout=1.0, shell=False)`, defensive CSV parsing, and empty-list degradation when binaries are missing or outputs are malformed.
 
 ## Data and Storage
 
@@ -40,6 +41,6 @@
 - `src/hw_tui/` — Package code, `main()` CLI entrypoint, and Textual `App` / widgets
 - `src/hw_tui/models.py` — Typed telemetry dataclasses and formatting helpers
 - `src/hw_tui/collector.py` — CPU (`psutil`) and GPU polling logic plus platform detection
-- `src/hw_tui/backends/` — `TelemetryBackend` protocol/ABC, capability flags, deterministic backend registry/merging, and opt-in Windows sensor fallback adapter
+- `src/hw_tui/backends/` — `TelemetryBackend` protocol/ABC, capability flags, deterministic backend registry/merging, Linux/WSL detection + sysfs CPU backend + guarded `nvidia-smi` GPU fallback, and opt-in Windows sensor fallback adapter
 - `src/hw_tui/exporter.py` — Opt-in CSV/JSONL snapshot serializers and atomic export writer
 - `tests/` — Unit tests for snapshot parsing, missing-driver fallbacks, collector edge cases, and exports

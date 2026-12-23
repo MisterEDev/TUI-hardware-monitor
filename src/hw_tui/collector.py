@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import os
 import platform
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+from functools import lru_cache
 
 import psutil
 
-from .backends import BackendCapabilities, BackendRegistry, TelemetryBackend
+from .backends import (
+    BackendCapabilities,
+    BackendRegistry,
+    TelemetryBackend,
+    linux,
+)
 from .models import CoreSample, GpuSample, HardwareSnapshot
 
 try:
@@ -23,6 +30,44 @@ def prime_cpu_counter() -> None:
     """Prime psutil's non-blocking per-core CPU percentage counters."""
 
     psutil.cpu_percent(interval=None, percpu=True)
+
+
+def _normalize_cpu_name(value: object) -> str | None:
+    """Strip and collapse whitespace in a CPU model name."""
+
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(value.split())
+    return cleaned or None
+
+
+def read_windows_cpu_name(
+    *,
+    env: Mapping[str, str] | None = None,
+    processor_fn: object | None = None,
+) -> str | None:
+    """Resolve a CPU model name on Windows, falling back to platform info."""
+
+    values = os.environ if env is None else env
+    raw_identifier = values.get("PROCESSOR_IDENTIFIER")
+    name = _normalize_cpu_name(raw_identifier)
+    if name is not None:
+        return name
+    read_processor = platform.processor if processor_fn is None else processor_fn
+    try:
+        raw_processor = read_processor()
+    except Exception:
+        return None
+    return _normalize_cpu_name(raw_processor)
+
+
+@lru_cache(maxsize=1)
+def read_cpu_name() -> str | None:
+    """Resolve and cache the CPU model string once for the session."""
+
+    if platform.system() == "Linux":
+        return linux.read_linux_cpu_name()
+    return read_windows_cpu_name()
 
 
 def read_cpu_cores() -> list[CoreSample]:
@@ -95,6 +140,8 @@ class NvidiaGpuBackend(TelemetryBackend):
         )
 
     def read_gpus(self) -> list[GpuSample] | None:
+        if platform.system() == "Linux":
+            return linux.read_linux_nvidia_gpus(read_nvidia_gpus)
         return read_nvidia_gpus()
 
 
@@ -104,7 +151,10 @@ _WINDOWS_SENSORS_ENV = "HW_TUI_ENABLE_WINDOWS_SENSORS"
 def default_backends() -> tuple[TelemetryBackend, ...]:
     """Return the telemetry backends in deterministic order."""
 
-    backends: list[TelemetryBackend] = [PsutilCpuBackend(), NvidiaGpuBackend()]
+    backends: list[TelemetryBackend] = []
+    if platform.system() != "Windows":
+        backends.append(linux.LinuxCpuBackend())
+    backends.extend([PsutilCpuBackend(), NvidiaGpuBackend()])
     if _WINDOWS_SENSORS_ENV in os.environ:
         from .backends import windows_sensors
 
@@ -120,7 +170,8 @@ def collect_snapshot(
 
     selected = default_backends() if backends is None else backends
     registry = BackendRegistry(selected)
-    return registry.collect(platform.system() or "Unknown")
+    snapshot = registry.collect(linux.platform_label(platform.system()))
+    return replace(snapshot, cpu_name=read_cpu_name())
 
 
 def _read_nvidia_device(module: object, handle: object, index: int) -> GpuSample:

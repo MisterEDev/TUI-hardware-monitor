@@ -73,6 +73,7 @@ def test_windows_sensors_disabled_by_default(monkeypatch) -> None:
 
 def test_windows_sensors_env_var_opts_in_default_backends(monkeypatch) -> None:
     monkeypatch.delenv(ENV_VAR, raising=False)
+    monkeypatch.setattr(collector.platform, "system", lambda: "Windows")
     assert [backend.name for backend in collector.default_backends()] == [
         "psutil-cpu",
         "nvidia-nvml",

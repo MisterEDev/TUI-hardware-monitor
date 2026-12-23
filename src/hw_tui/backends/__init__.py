@@ -9,6 +9,12 @@ from typing import TypeVar
 
 from ..models import CoreSample, GpuSample, HardwareSnapshot
 from .base import BackendCapabilities, TelemetryBackend
+from .linux import (
+    LinuxCpuBackend,
+    detect_platform_label,
+    is_wsl,
+    platform_label,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -238,5 +244,9 @@ def _prefer(current: _T | None, incoming: _T | None) -> _T | None:
 __all__ = [
     "BackendCapabilities",
     "BackendRegistry",
+    "LinuxCpuBackend",
     "TelemetryBackend",
+    "detect_platform_label",
+    "is_wsl",
+    "platform_label",
 ]
