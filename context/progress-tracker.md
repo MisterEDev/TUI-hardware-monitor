@@ -5,11 +5,11 @@ change.
 
 ## Current Phase
 
-- Phase 1 in progress: packaging, models, CPU collector, and guarded NVIDIA GPU collector complete
+- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented
 
 ## Current Goal
 
-- Set up the Windows-first `hw-tui` repository skeleton and verify per-core CPU telemetry via `psutil`.
+- Verify the full `hw-tui` workflow and telemetry in a native Windows `.venv`.
 
 ## Completed
 
@@ -30,6 +30,21 @@ change.
   - Added `collect_snapshot()` to assemble `HardwareSnapshot` from platform label, CPU cores, and NVIDIA GPUs.
   - Added `tests/test_gpu_collector.py` covering missing `pynvml`, device normalization, query/init failures, metric fallbacks, cleanup, and snapshot assembly.
   - Verified `pytest tests/` passes locally (11 tests).
+- **Feature 02a: Textual App Shell & Theme**
+  - Added `src/hw_tui/styles.tcss` with the dark-terminal color tokens (`$bg-base`, `$bg-surface`, `$text-primary`, `$text-muted`, `$accent-primary`, `$border-default`, `$state-success`, `$state-error`) and rounded panel border conventions.
+  - Added `src/hw_tui/app.py` with `HardwareMonitorApp`, docked `Header`/`Footer`, empty `#cpu-panel`/`#gpu-panel` horizontal container slots, `q`/`Ctrl+C` quit bindings, and `main()`.
+  - Verified headless Textual launch renders the full-screen dark viewport, loads the stylesheet, mounts panels/header/footer, and exits cleanly on `Ctrl+C`.
+- **Feature 02b: CPU & GPU Live Panels**
+  - Added `DataTable(id="cpu_table")` with `Core`, `Load`, and `Clock` columns using `format_pct`/`format_mhz`; rows refresh in place without duplicating columns.
+  - Added `Static(id="gpu_panel")` rendering GPU name, load, VRAM, and temperature via formatting helpers, with explicit no-GPU/unavailable fallbacks.
+  - Added `format_temp` to `models.py` for consistent `N/A`/Celsius rendering.
+  - Wired `on_mount()` to prime CPU counters once, render an initial snapshot, and schedule a 1.0s `refresh_snapshot` timer.
+  - Verified headless renders of populated, repeated, missing-metric, and empty-GPU snapshots plus clean `Ctrl+C` exit; `pytest tests/` still passes (11 tests).
+- **Feature 02c: Keybindings & TUI Tests**
+  - Added `p` pause/resume that stops collector calls while paused and updates the header status (`LIVE`/`PAUSED` plus current interval).
+  - Added `[`/`]` (and hidden `-`/`+` aliases) interval controls clamped to 0.25s–5.0s, replacing the existing timer cleanly on change.
+  - Added `tests/test_app.py` using Textual `run_test()` pilot and mocked `prime_cpu_counter`/`collect_snapshot` covering initial render, pause/resume call suppression, interval bounds, and clean `q` shutdown.
+  - Verified `pytest tests/test_app.py` passes (4 tests) and full `pytest tests/` passes (15 tests).
 
 ## In Progress
 
@@ -38,13 +53,13 @@ change.
 ## Next Up
 
 - Verify editable install and telemetry in a native Windows `.venv`.
-- Add the Textual `app.py` / `styles.tcss` UI layer with pause, refresh controls, and clean shutdown.
 - Add tests for formatting helpers and collector edge cases as UI needs arise.
+- Consider optional snapshot/CSV/JSONL export and history sparklines after v1 verification.
 
 ## Open Questions
 
 - Should a multi-vendor/LibreHardwareMonitor GPU adapter be added after the NVIDIA path, or remain out of v1 scope?
-- Should the initial TUI use a side-by-side table + GPU card layout or add sparkline/history buffers right away?
+- Should sparkline/history buffers be added after the side-by-side CPU table + GPU panel layout?
 
 ## Architecture Decisions
 
@@ -57,5 +72,7 @@ change.
 - Repository is currently being scoped from WSL, with plans to clone and run the dev loop in Windows PowerShell/Terminal.
 - Feature 01a editable install/model checks and Feature 01b/01c collector tests passed in the local Linux `.venv`; Windows `.venv` verification is still pending.
 - `pytest` was installed into the local `.venv` for test verification; it is not yet declared in `pyproject.toml`.
-- `hw-tui` is registered in the environment, but its `hw_tui.app:main` target will only resolve once the out-of-scope `app.py` is added.
+- `hw-tui` is registered in the environment and its `hw_tui.app:main` entrypoint now resolves to the Textual shell.
+- Feature 02b verified with headless Textual snapshots (populated, repeated ticks, missing GPU metrics, empty GPU list) and existing collector tests.
+- Feature 02c pilot tests pass entirely with mocked collectors; `pytest tests/` now reports 15 passing tests.
 - Linux/WSL backend adapters are deferred until the Windows collector and Textual layout are working.

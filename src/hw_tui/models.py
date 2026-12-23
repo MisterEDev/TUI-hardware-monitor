@@ -58,3 +58,11 @@ def format_vram(used_mb: float | None, total_mb: float | None) -> str:
     if used_mb is None or total_mb is None or total_mb <= 0:
         return NA
     return f"{used_mb:.0f} / {total_mb:.0f} MB"
+
+
+def format_temp(value: float | None) -> str:
+    """Format a temperature in Celsius, or ``N/A`` when unavailable."""
+
+    if value is None:
+        return NA
+    return f"{value:.1f}°C"

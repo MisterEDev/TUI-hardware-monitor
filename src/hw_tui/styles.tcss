@@ -1,0 +1,53 @@
+/* hw-tui dark-terminal theme tokens */
+$bg-base: #0b0f14;
+$bg-surface: #121821;
+$text-primary: #e6edf3;
+$text-muted: #7d8590;
+$accent-primary: #38bdf8;
+$border-default: #263241;
+$state-success: #34d399;
+$state-error: #f87171;
+
+Screen {
+    background: $bg-base;
+    color: $text-primary;
+}
+
+Header {
+    background: $bg-surface;
+    color: $text-primary;
+}
+
+Footer {
+    background: $bg-surface;
+    color: $text-muted;
+}
+
+#dashboard {
+    height: 1fr;
+    padding: 1 2;
+}
+
+#cpu-panel {
+    width: 2fr;
+    height: 1fr;
+    margin-right: 1;
+    background: $bg-surface;
+    border: round $border-default;
+}
+
+#cpu_table {
+    width: 1fr;
+    height: 1fr;
+    background: $bg-surface;
+    color: $text-primary;
+}
+
+#gpu-panel {
+    width: 1fr;
+    height: 1fr;
+    padding: 1;
+    background: $bg-surface;
+    border: round $border-default;
+    color: $text-primary;
+}
