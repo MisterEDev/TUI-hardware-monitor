@@ -56,6 +56,10 @@ change.
   - Added semantic `state-success`, `state-accent`, and `state-error` TCSS classes and applied them to CPU/GPU panels based on utilization thresholds without inline ANSI escapes.
   - Added `tests/test_bars.py` covering 0%, 100%, `None`/`N/A`, clamping, narrow/zero widths, ordering, and missing samples; added an 80x24 16-core render test confirming no horizontal clipping.
   - Verified `pytest tests/test_bars.py` passes (8 tests) and full `pytest tests/` passes (33 tests).
+- **Fix: Windows per-core frequency fallback**
+  - Updated `_read_cpu_frequencies()` in `collector.py` to map available per-core frequencies safely by index and reuse `freqs[0].current` (or aggregate `psutil.cpu_freq().current`) for cores with missing entries, fixing Windows displays where only core 0 showed a clock speed.
+  - Added collector tests for single-entry Windows frequency lists and missing first-entry fallback to aggregate frequency.
+  - Verified full `pytest tests/` passes (35 tests).
 
 ## In Progress
 
@@ -89,4 +93,5 @@ change.
 - Feature 02c pilot tests pass entirely with mocked collectors; `pytest tests/` now reports 15 passing tests.
 - Feature 03a history tests require no hardware access; `pytest tests/` now reports 24 passing tests.
 - Feature 03b bar/sparkline helper tests pass with no hardware access, and the 16-core headless render fits an 80x24 pane without horizontal clipping; `pytest tests/` now reports 33 passing tests.
+- Windows testing revealed only core 0 showed a clock speed; fixed by reusing the single per-core/aggregate frequency for missing core entries. `pytest tests/` now reports 35 passing tests.
 - Linux/WSL backend adapters are deferred until the Windows collector and Textual layout are working.

@@ -62,13 +62,52 @@ def test_read_cpu_cores_handles_short_and_missing_frequency_lists(monkeypatch) -
 
     result = collector.read_cpu_cores()
 
-    assert [sample.freq_mhz for sample in result] == [3000.0, None, None]
+    assert [sample.freq_mhz for sample in result] == [3000.0, 3000.0, 3000.0]
 
     monkeypatch.setattr(collector.psutil, "cpu_freq", lambda *, percpu=False: [])
 
     result = collector.read_cpu_cores()
 
     assert [sample.freq_mhz for sample in result] == [None, None, None]
+
+
+def test_read_cpu_cores_reuses_single_frequency_when_windows_returns_one(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        collector.psutil,
+        "cpu_percent",
+        lambda *, interval=None, percpu=False: [10.0, 20.0, 30.0, 40.0],
+    )
+    monkeypatch.setattr(
+        collector.psutil,
+        "cpu_freq",
+        lambda *, percpu=False: [SimpleNamespace(current=3600.0)],
+    )
+
+    result = collector.read_cpu_cores()
+
+    assert [sample.freq_mhz for sample in result] == [3600.0] * 4
+
+
+def test_read_cpu_cores_uses_aggregate_when_first_per_core_frequency_is_missing(
+    monkeypatch,
+) -> None:
+    def fake_cpu_freq(*, percpu=False):
+        if percpu:
+            return [SimpleNamespace(current=None)]
+        return SimpleNamespace(current=2800.0)
+
+    monkeypatch.setattr(
+        collector.psutil,
+        "cpu_percent",
+        lambda *, interval=None, percpu=False: [10.0, 20.0, 30.0],
+    )
+    monkeypatch.setattr(collector.psutil, "cpu_freq", fake_cpu_freq)
+
+    result = collector.read_cpu_cores()
+
+    assert [sample.freq_mhz for sample in result] == [2800.0] * 3
 
 
 def test_read_cpu_cores_falls_back_to_aggregate_frequency(monkeypatch) -> None:

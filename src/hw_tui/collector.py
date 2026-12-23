@@ -147,26 +147,37 @@ def _read_cpu_frequencies(cores: int) -> list[float | None]:
         return _aggregate_frequencies(cores)
 
     if not per_core:
-        return [None] * cores
+        return _aggregate_frequencies(cores)
+
+    readings = [_current_frequency(entry) for entry in per_core]
+    fallback = readings[0]
+    if fallback is None:
+        fallback = _read_aggregate_frequency()
 
     frequencies: list[float | None] = []
     for index in range(cores):
-        if index >= len(per_core):
-            frequencies.append(None)
-            continue
-        current = getattr(per_core[index], "current", None)
-        frequencies.append(float(current) if current is not None else None)
+        if index < len(readings) and readings[index] is not None:
+            frequencies.append(readings[index])
+        else:
+            frequencies.append(fallback)
     return frequencies
+
+
+def _current_frequency(reading: object) -> float | None:
+    current = getattr(reading, "current", None)
+    return float(current) if current is not None else None
+
+
+def _read_aggregate_frequency() -> float | None:
+    try:
+        aggregate = psutil.cpu_freq()
+    except NotImplementedError:
+        return None
+    return _current_frequency(aggregate) if aggregate else None
 
 
 def _aggregate_frequencies(cores: int) -> list[float | None]:
     """Fall back to a single aggregate frequency, or ``None`` per core."""
 
-    try:
-        aggregate = psutil.cpu_freq()
-    except NotImplementedError:
-        return [None] * cores
-
-    current = getattr(aggregate, "current", None) if aggregate else None
-    frequency = float(current) if current is not None else None
+    frequency = _read_aggregate_frequency()
     return [frequency] * cores
