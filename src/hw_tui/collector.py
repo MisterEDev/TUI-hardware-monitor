@@ -1,0 +1,172 @@
+"""Hardware telemetry collection via psutil and optional NVML."""
+
+from __future__ import annotations
+
+import platform
+
+import psutil
+
+from .models import CoreSample, GpuSample, HardwareSnapshot
+
+try:
+    import pynvml
+except ImportError:
+    pynvml = None
+
+_BYTES_PER_MIB = 1024 * 1024
+
+
+def prime_cpu_counter() -> None:
+    """Prime psutil's non-blocking per-core CPU percentage counters."""
+
+    psutil.cpu_percent(interval=None, percpu=True)
+
+
+def read_cpu_cores() -> list[CoreSample]:
+    """Read per-core utilization and frequencies without blocking."""
+
+    loads = psutil.cpu_percent(interval=None, percpu=True)
+    frequencies = _read_cpu_frequencies(len(loads))
+    return [
+        CoreSample(core=index, load_pct=float(load), freq_mhz=frequencies[index])
+        for index, load in enumerate(loads)
+    ]
+
+
+def read_nvidia_gpus() -> list[GpuSample]:
+    """Read NVIDIA GPU telemetry through NVML when available."""
+
+    module = pynvml
+    if module is None:
+        return []
+
+    initialized = False
+    try:
+        module.nvmlInit()
+        initialized = True
+        device_count = int(module.nvmlDeviceGetCount())
+        gpus: list[GpuSample] = []
+        for index in range(device_count):
+            try:
+                handle = module.nvmlDeviceGetHandleByIndex(index)
+            except Exception:
+                continue
+            gpus.append(_read_nvidia_device(module, handle, index))
+        return gpus
+    except Exception:
+        return []
+    finally:
+        if initialized:
+            try:
+                module.nvmlShutdown()
+            except Exception:
+                pass
+
+
+def collect_snapshot() -> HardwareSnapshot:
+    """Collect a complete CPU/GPU snapshot for the current platform."""
+
+    return HardwareSnapshot(
+        platform_label=platform.system() or "Unknown",
+        cores=read_cpu_cores(),
+        gpus=read_nvidia_gpus(),
+    )
+
+
+def _read_nvidia_device(module: object, handle: object, index: int) -> GpuSample:
+    """Normalize one NVML device, degrading individual failures to ``None``."""
+
+    try:
+        raw_name = module.nvmlDeviceGetName(handle)
+        name = _decode_gpu_name(raw_name, index)
+    except Exception:
+        name = f"NVIDIA GPU {index}"
+
+    try:
+        utilization = module.nvmlDeviceGetUtilizationRates(handle)
+        load_pct = _optional_float(getattr(utilization, "gpu", None))
+    except Exception:
+        load_pct = None
+
+    try:
+        memory = module.nvmlDeviceGetMemoryInfo(handle)
+        mem_used_mb = _bytes_to_mib(getattr(memory, "used", None))
+        mem_total_mb = _bytes_to_mib(getattr(memory, "total", None))
+    except Exception:
+        mem_used_mb = None
+        mem_total_mb = None
+
+    try:
+        temperature = module.nvmlDeviceGetTemperature(
+            handle,
+            getattr(module, "NVML_TEMPERATURE_GPU", 0),
+        )
+        temp_c = _optional_float(temperature)
+    except Exception:
+        temp_c = None
+
+    return GpuSample(
+        name=name,
+        load_pct=load_pct,
+        mem_used_mb=mem_used_mb,
+        mem_total_mb=mem_total_mb,
+        temp_c=temp_c,
+    )
+
+
+def _decode_gpu_name(raw_name: object, index: int) -> str:
+    """Decode NVML device names safely into text."""
+
+    if isinstance(raw_name, bytes):
+        return raw_name.decode("utf-8", errors="replace")
+    if isinstance(raw_name, str) and raw_name:
+        return raw_name
+    if raw_name is None:
+        return f"NVIDIA GPU {index}"
+    return str(raw_name)
+
+
+def _bytes_to_mib(value: int | float | None) -> float | None:
+    if value is None:
+        return None
+    return float(value) / _BYTES_PER_MIB
+
+
+def _optional_float(value: object) -> float | None:
+    if value is None:
+        return None
+    return float(value)
+
+
+def _read_cpu_frequencies(cores: int) -> list[float | None]:
+    """Return one MHz frequency per core, using safe fallbacks."""
+
+    try:
+        per_core = psutil.cpu_freq(percpu=True)
+    except NotImplementedError:
+        return _aggregate_frequencies(cores)
+
+    if not per_core:
+        return [None] * cores
+
+    frequencies: list[float | None] = []
+    for index in range(cores):
+        if index >= len(per_core):
+            frequencies.append(None)
+            continue
+        current = getattr(per_core[index], "current", None)
+        frequencies.append(float(current) if current is not None else None)
+    return frequencies
+
+
+def _aggregate_frequencies(cores: int) -> list[float | None]:
+    """Fall back to a single aggregate frequency, or ``None`` per core."""
+
+    try:
+        aggregate = psutil.cpu_freq()
+    except NotImplementedError:
+        return [None] * cores
+
+    current = getattr(aggregate, "current", None) if aggregate else None
+    frequency = float(current) if current is not None else None
+    return [frequency] * cores
