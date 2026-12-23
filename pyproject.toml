@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hw-tui"
+version = "0.1.0"
+description = "Cross-platform terminal hardware monitor for per-core CPU and GPU telemetry."
+requires-python = ">=3.10"
+dependencies = [
+    "textual",
+    "psutil",
+]
+
+[project.optional-dependencies]
+nvidia = ["nvidia-ml-py"]
+
+[project.scripts]
+hw-tui = "hw_tui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
