@@ -5,7 +5,7 @@ change.
 
 ## Current Phase
 
-- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented; Features 03a/03b rolling histories and bar/sparkline readouts implemented
+- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented; Features 03a/03b rolling histories and bar/sparkline readouts implemented; Features 04a/04b export serializers, keybinding, and status feedback implemented
 
 ## Current Goal
 
@@ -56,6 +56,18 @@ change.
   - Added semantic `state-success`, `state-accent`, and `state-error` TCSS classes and applied them to CPU/GPU panels based on utilization thresholds without inline ANSI escapes.
   - Added `tests/test_bars.py` covering 0%, 100%, `None`/`N/A`, clamping, narrow/zero widths, ordering, and missing samples; added an 80x24 16-core render test confirming no horizontal clipping.
   - Verified `pytest tests/test_bars.py` passes (8 tests) and full `pytest tests/` passes (33 tests).
+- **Feature 04a: Snapshot & History Export Serializers**
+  - Added `src/hw_tui/exporter.py` with `format_snapshot_csv()`, `format_snapshot_jsonl()`, `write_export_file()`, and a structured `ExportError`.
+  - CSV rows use a flat `record_type`/`platform` schema for CPU cores and GPUs, encoding unavailable `None` values as empty fields; JSONL emits one record per core/GPU with `null` for unavailable metrics and does not mutate snapshot dataclasses.
+  - `write_export_file()` infers CSV/JSONL from `.csv`/`.jsonl`/`.ndjson` suffixes (or accepts an explicit format), writes via a temporary file in the target directory, swaps atomically with `os.replace`, and cleans up temp files on failure.
+  - Added `tests/test_exporter.py` covering CSV headers/rows, JSONL schema, empty snapshots, `None`/`null` handling, round-trip parsing, format selection, existing-file replacement, missing directories, and write/replace failure cleanup.
+  - Verified `pytest tests/test_exporter.py` passes (12 tests) and full `pytest tests/` passes (47 tests) without hardware dependencies.
+- **Feature 04b: Export Keybinding & Status Feedback**
+  - Added `Static(id="status_bar")` and TCSS `#status_bar` styling with `$state-success`/`$state-error` tokens, plus an `e` binding (`Export`) on `HardwareMonitorApp`.
+  - Added explicit `action_export_snapshot()` that writes a timestamped `exports/hw-snapshot-<timestamp>.csv` (configurable via `export_dir`) for the latest snapshot; only `e` triggers the file write, never timers.
+  - Ran directory creation and `write_export_file()` inside a Textual thread worker so disk I/O does not block the event loop; success paths report the saved path in `#status_bar`, while `ExportError` or unexpected failures surface an error message without crashing or locking the app.
+  - Added `tests/test_app_export.py` using `tmp_path` and monkeypatched `write_export_file()` covering no timer auto-export, timestamped CSV output/path confirmation, structured/unexpected write failures, error styling, and continued responsiveness/clean quit.
+  - Verified `pytest tests/test_app_export.py` passes (4 tests) and full `pytest tests/` passes (51 tests) without hardware dependencies.
 - **Fix: Windows per-core frequency fallback**
   - Updated `_read_cpu_frequencies()` in `collector.py` to map available per-core frequencies safely by index and reuse `freqs[0].current` (or aggregate `psutil.cpu_freq().current`) for cores with missing entries, fixing Windows displays where only core 0 showed a clock speed.
   - Added collector tests for single-entry Windows frequency lists and missing first-entry fallback to aggregate frequency.
@@ -69,7 +81,6 @@ change.
 
 - Verify editable install and telemetry in a native Windows `.venv`.
 - Add tests for formatting helpers and collector edge cases as UI needs arise.
-- Consider optional snapshot/CSV/JSONL export after v1 verification.
 
 ## Open Questions
 
@@ -82,6 +93,8 @@ change.
 - **`src/` layout + `pyproject.toml` script entrypoint**: Enables editable installs (`pip install -e .`) and a clean `hw-tui` CLI command.
 - **In-memory ring buffers in app layer**: `HistoryBuffer` keeps recent CPU/GPU samples bounded with `deque(maxlen=capacity)` and stays inside `HardwareMonitorApp`, leaving snapshot dataclasses immutable and avoiding disk persistence.
 - **Terminal-safe presentation helpers**: Bar and sparkline strings are produced by pure helpers in `models.py` with clamped values/widths, while semantic color states stay in TCSS classes rather than inline ANSI escapes.
+- **Opt-in atomic exports**: Serialization lives in pure `exporter.py` helpers returning strings and never touching snapshot dataclasses; only `write_export_file()` performs I/O, using a same-directory temp file, `os.replace`, temp cleanup, and `ExportError` for UI-level reporting.
+- **Threaded user-triggered export in UI**: `e` dispatches directory creation and atomic writing to a Textual thread worker and reports results via `call_from_thread` into `#status_bar`, keeping disk failures from blocking or crashing the event loop.
 
 ## Session Notes
 
@@ -94,4 +107,6 @@ change.
 - Feature 03a history tests require no hardware access; `pytest tests/` now reports 24 passing tests.
 - Feature 03b bar/sparkline helper tests pass with no hardware access, and the 16-core headless render fits an 80x24 pane without horizontal clipping; `pytest tests/` now reports 33 passing tests.
 - Windows testing revealed only core 0 showed a clock speed; fixed by reusing the single per-core/aggregate frequency for missing core entries. `pytest tests/` now reports 35 passing tests.
+- Feature 04a export tests pass with no hardware dependencies; `pytest tests/` now reports 47 passing tests.
+- Feature 04b export keybinding/status tests pass with mocked collectors and `tmp_path`; `pytest tests/` now reports 51 passing tests.
 - Linux/WSL backend adapters are deferred until the Windows collector and Textual layout are working.

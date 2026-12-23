@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
+
+from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal
@@ -10,6 +14,7 @@ from textual.widget import Widget
 from textual.widgets import DataTable, Footer, Header, Static
 
 from .collector import collect_snapshot, prime_cpu_counter
+from .exporter import write_export_file
 from .history import HistoryBuffer
 from .models import (
     CoreSample,
@@ -28,6 +33,8 @@ MIN_REFRESH_INTERVAL = 0.25
 MAX_REFRESH_INTERVAL = 5.0
 REFRESH_INTERVAL_STEP = 0.25
 DEFAULT_HISTORY_CAPACITY = 120
+DEFAULT_EXPORT_DIR = Path("exports")
+EXPORT_FORMAT = "csv"
 CPU_BAR_WIDTH = 6
 GPU_BAR_WIDTH = 8
 GPU_LOAD_SPARKLINE_WIDTH = 12
@@ -45,17 +52,25 @@ class HardwareMonitorApp(App[None]):
         Binding("q", "quit", "Quit"),
         Binding("ctrl+c", "quit", "Quit", show=False, priority=True),
         Binding("p", "toggle_pause", "Pause"),
+        Binding("e", "export_snapshot", "Export"),
         Binding("left_square_bracket", "decrease_interval", "Faster"),
         Binding("right_square_bracket", "increase_interval", "Slower"),
         Binding("minus", "decrease_interval", show=False),
         Binding("plus", "increase_interval", show=False),
     ]
 
-    def __init__(self, *, history_capacity: int = DEFAULT_HISTORY_CAPACITY) -> None:
+    def __init__(
+        self,
+        *,
+        history_capacity: int = DEFAULT_HISTORY_CAPACITY,
+        export_dir: str | Path = DEFAULT_EXPORT_DIR,
+    ) -> None:
         super().__init__()
         self.refresh_interval = DEFAULT_REFRESH_INTERVAL
         self.paused = False
         self.history_capacity = history_capacity
+        self.export_dir = Path(export_dir)
+        self.latest_snapshot: HardwareSnapshot | None = None
         self.cpu_load_history = HistoryBuffer(history_capacity)
         self.cpu_core_load_history: dict[int, HistoryBuffer] = {}
         self.gpu_load_history: dict[int, HistoryBuffer] = {}
@@ -68,6 +83,9 @@ class HardwareMonitorApp(App[None]):
             with Container(id="cpu-panel"):
                 yield DataTable(id="cpu_table")
             yield Static(id="gpu_panel")
+        yield Static(
+            "Ready · press e to export a snapshot", id="status_bar"
+        )
         yield Footer()
 
     def on_mount(self) -> None:
@@ -84,6 +102,7 @@ class HardwareMonitorApp(App[None]):
         if self.paused:
             return
         snapshot = collect_snapshot()
+        self.latest_snapshot = snapshot
         self._record_history(snapshot)
         self._render_cpu(snapshot.cores)
         self._render_gpu(snapshot.gpus)
@@ -106,6 +125,19 @@ class HardwareMonitorApp(App[None]):
             self.refresh_snapshot()
             self._schedule_refresh()
         self._update_status()
+
+    def action_export_snapshot(self) -> None:
+        """Export the most recent snapshot without blocking the UI thread."""
+
+        snapshot = self.latest_snapshot
+        if snapshot is None:
+            self._set_export_status(
+                "Export failed: no snapshot available", "state-error"
+            )
+            return
+        target = self._next_export_path()
+        self._set_export_status(f"Exporting snapshot to {target}…", None)
+        self._export_snapshot_worker(snapshot, target)
 
     def action_decrease_interval(self) -> None:
         """Speed up polling without going below the minimum interval."""
@@ -143,6 +175,33 @@ class HardwareMonitorApp(App[None]):
     def _update_status(self) -> None:
         state = "PAUSED" if self.paused else "LIVE"
         self.sub_title = f"Hardware Monitor · {state} · {self.refresh_interval:.2f}s"
+
+    def _next_export_path(self) -> Path:
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        return self.export_dir / f"hw-snapshot-{timestamp}.{EXPORT_FORMAT}"
+
+    @work(thread=True, group="export")
+    def _export_snapshot_worker(self, snapshot: HardwareSnapshot, target: Path) -> None:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            saved_path = write_export_file(target, snapshot) or target
+        except Exception as exc:
+            self.call_from_thread(
+                self._set_export_status,
+                f"Export failed: {exc}",
+                "state-error",
+            )
+            return
+        self.call_from_thread(
+            self._set_export_status,
+            f"Saved snapshot to {saved_path}",
+            "state-success",
+        )
+
+    def _set_export_status(self, message: str, state: str | None) -> None:
+        status = self.query_one("#status_bar", Static)
+        status.update(message)
+        self._apply_state_class(status, state)
 
     def _record_history(self, snapshot: HardwareSnapshot) -> None:
         """Record one non-paused snapshot into the in-memory ring buffers."""

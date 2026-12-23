@@ -54,6 +54,21 @@ Footer {
     color: $text-primary;
 }
 
+#status_bar {
+    height: 1;
+    padding: 0 2;
+    background: $bg-surface;
+    color: $text-muted;
+}
+
+#status_bar.state-success {
+    color: $state-success;
+}
+
+#status_bar.state-error {
+    color: $state-error;
+}
+
 #cpu-panel.state-success,
 #cpu_table.state-success,
 #gpu-panel.state-success {

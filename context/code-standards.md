@@ -40,4 +40,5 @@
 - `src/hw_tui/` — Package code, `main()` CLI entrypoint, and Textual `App` / widgets
 - `src/hw_tui/models.py` — Typed telemetry dataclasses and formatting helpers
 - `src/hw_tui/collector.py` — CPU (`psutil`) and GPU polling logic plus platform detection
-- `tests/` — Unit tests for snapshot parsing, missing-driver fallbacks, and collector edge cases
+- `src/hw_tui/exporter.py` — Opt-in CSV/JSONL snapshot serializers and atomic export writer
+- `tests/` — Unit tests for snapshot parsing, missing-driver fallbacks, collector edge cases, and exports
