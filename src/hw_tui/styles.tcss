@@ -30,6 +30,7 @@ Footer {
 
 #cpu-panel {
     width: 2fr;
+    min-width: 36;
     height: 1fr;
     margin-right: 1;
     background: $bg-surface;
@@ -45,6 +46,7 @@ Footer {
 
 #gpu-panel {
     width: 1fr;
+    min-width: 24;
     height: 1fr;
     padding: 1;
     background: $bg-surface;

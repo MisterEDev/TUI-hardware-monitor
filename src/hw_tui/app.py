@@ -44,7 +44,7 @@ class HardwareMonitorApp(App[None]):
         with Horizontal(id="dashboard"):
             with Container(id="cpu-panel"):
                 yield DataTable(id="cpu_table")
-            yield Static("Collecting GPU telemetry...", id="gpu_panel")
+            yield Static(id="gpu_panel")
         yield Footer()
 
     def on_mount(self) -> None:
