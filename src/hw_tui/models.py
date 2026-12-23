@@ -32,6 +32,7 @@ class GpuSample:
     mem_used_mb: float | None
     mem_total_mb: float | None
     temp_c: float | None
+    source: str | None = None
 
 
 @dataclass(frozen=True)

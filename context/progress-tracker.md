@@ -5,7 +5,7 @@ change.
 
 ## Current Phase
 
-- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented; Features 03a/03b rolling histories and bar/sparkline readouts implemented; Features 04a/04b export serializers, keybinding, and status feedback implemented
+- Phase 1 complete: packaging, models, CPU/GPU collectors, live Textual panels, keybindings, and pilot UI tests implemented; Features 03a/03b rolling histories and bar/sparkline readouts implemented; Features 04a/04b export serializers, keybinding, and status feedback implemented; Feature 05a collector protocol and backend registry implemented; Feature 05b opt-in Windows sensor fallback adapter implemented
 
 ## Current Goal
 
@@ -72,6 +72,19 @@ change.
   - Updated `_read_cpu_frequencies()` in `collector.py` to map available per-core frequencies safely by index and reuse `freqs[0].current` (or aggregate `psutil.cpu_freq().current`) for cores with missing entries, fixing Windows displays where only core 0 showed a clock speed.
   - Added collector tests for single-entry Windows frequency lists and missing first-entry fallback to aggregate frequency.
   - Verified full `pytest tests/` passes (35 tests).
+- **Feature 05a: Collector Protocol & Backend Registry**
+  - Added `src/hw_tui/backends/base.py` with the narrow `TelemetryBackend` ABC, default no-op readers, and `BackendCapabilities` flags (`supports_per_core_freq`, `gpu_source`).
+  - Added `src/hw_tui/backends/__init__.py` with `BackendRegistry`, deterministic registration/selection order, duplicate-name suppression, logged/skipped backend probe and read failures, per-core frequency fallback merging, and normalized GPU-name deduplication that fills only missing `None` metrics.
+  - Updated `collector.py` with `PsutilCpuBackend`/`NvidiaGpuBackend`, deterministic `default_backends()`, and optional `backends` argument on `collect_snapshot()` while preserving existing monkeypatch targets and `HardwareSnapshot` as the sole UI contract.
+  - Added `tests/test_backend_registry.py` covering capability flags, fallback ordering, duplicate backend registration, error logging without raising, partial snapshots, GPU deduplication/merging, and frequency fallback without fabricating metrics.
+  - Verified `pytest tests/test_backend_registry.py` and existing CPU/GPU collector tests pass (22 tests), and full `pytest tests/` passes (60 tests) without hardware dependencies.
+- **Feature 05b: Optional Windows Sensor Fallback Adapter**
+  - Added `src/hw_tui/backends/windows_sensors.py` with `WindowsSensorBackend`, `WindowsSensorProvider`, `LibreHardwareMonitorProvider`, `SensorGpuReading`, and payload normalization/sanitization.
+  - Opt-in is disabled by default via `HW_TUI_ENABLE_WINDOWS_SENSORS` (truthy `1`/`true`/`yes`/`on`) or an explicit `enabled` flag; `default_backends()` only appends the backend when opted in and the backend refuses to probe on non-Windows platforms.
+  - Added guarded lazy LibreHardwareMonitor WMI reading (no subprocesses) with GPU hardware filtering, grouped GPU load/VRAM/temperature sensors, provider probe/read exception logging, and `None`/empty fallbacks; never raises from collection.
+  - Added optional `source` labeling to frozen `GpuSample` (default `None` preserving 01c/04b behavior) and preserved source labels during registry deduplication/merging.
+  - Added `tests/test_windows_sensors.py` covering disabled-by-default/env opt-in, missing WMI/provider fallbacks, malformed payload sanitization, immutability, source labeling, provider failures, fake WMI sensor grouping, and registry merging.
+  - Verified `pytest tests/test_windows_sensors.py` passes (16 tests) and full `pytest tests/` passes (76 tests) without Windows privileges or hardware dependencies.
 
 ## In Progress
 
@@ -84,7 +97,7 @@ change.
 
 ## Open Questions
 
-- Should a multi-vendor/LibreHardwareMonitor GPU adapter be added after the NVIDIA path, or remain out of v1 scope?
+- Should source labels also be emitted in CSV/JSONL exports, or remain model-only/UI-silent?
 
 ## Architecture Decisions
 
@@ -95,6 +108,8 @@ change.
 - **Terminal-safe presentation helpers**: Bar and sparkline strings are produced by pure helpers in `models.py` with clamped values/widths, while semantic color states stay in TCSS classes rather than inline ANSI escapes.
 - **Opt-in atomic exports**: Serialization lives in pure `exporter.py` helpers returning strings and never touching snapshot dataclasses; only `write_export_file()` performs I/O, using a same-directory temp file, `os.replace`, temp cleanup, and `ExportError` for UI-level reporting.
 - **Threaded user-triggered export in UI**: `e` dispatches directory creation and atomic writing to a Textual thread worker and reports results via `call_from_thread` into `#status_bar`, keeping disk failures from blocking or crashing the event loop.
+- **Narrow backend registry**: Primary psutil/NVML readers and future secondary sensor sources implement `TelemetryBackend`; `BackendRegistry` selects/merges in deterministic order, logs and skips failures, deduplicates GPU entries by normalized name while preserving explicit `None` values, and keeps `HardwareSnapshot` as the only collector-to-UI contract.
+- **Opt-in Windows sensor fallback**: `WindowsSensorBackend` is enabled only via `HW_TUI_ENABLE_WINDOWS_SENSORS` or explicit flag and Windows platform checks; LibreHardwareMonitor WMI runs behind guarded optional imports with no subprocesses, malformed payloads are sanitized to `None`/skipped, and secondary GPU samples carry `source` labels while default behavior remains unchanged when disabled.
 
 ## Session Notes
 
@@ -109,4 +124,6 @@ change.
 - Windows testing revealed only core 0 showed a clock speed; fixed by reusing the single per-core/aggregate frequency for missing core entries. `pytest tests/` now reports 35 passing tests.
 - Feature 04a export tests pass with no hardware dependencies; `pytest tests/` now reports 47 passing tests.
 - Feature 04b export keybinding/status tests pass with mocked collectors and `tmp_path`; `pytest tests/` now reports 51 passing tests.
+- Feature 05a backend protocol/registry tests pass with zero hardware dependencies; `pytest tests/` now reports 60 passing tests.
+- Feature 05b Windows sensor fallback tests pass with fake WMI payloads and no Windows privileges; `pytest tests/` now reports 76 passing tests.
 - Linux/WSL backend adapters are deferred until the Windows collector and Textual layout are working.

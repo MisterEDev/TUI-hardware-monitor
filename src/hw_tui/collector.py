@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import platform
+from collections.abc import Iterable
 
 import psutil
 
+from .backends import BackendCapabilities, BackendRegistry, TelemetryBackend
 from .models import CoreSample, GpuSample, HardwareSnapshot
 
 try:
@@ -63,14 +66,61 @@ def read_nvidia_gpus() -> list[GpuSample]:
                 pass
 
 
-def collect_snapshot() -> HardwareSnapshot:
+class PsutilCpuBackend(TelemetryBackend):
+    """Primary CPU backend backed by psutil."""
+
+    name = "psutil-cpu"
+
+    @property
+    def capabilities(self) -> BackendCapabilities:
+        return BackendCapabilities(
+            supports_per_core_freq=True,
+            gpu_source=None,
+        )
+
+    def read_cpu_cores(self) -> list[CoreSample] | None:
+        return read_cpu_cores()
+
+
+class NvidiaGpuBackend(TelemetryBackend):
+    """Primary GPU backend backed by guarded NVML bindings."""
+
+    name = "nvidia-nvml"
+
+    @property
+    def capabilities(self) -> BackendCapabilities:
+        return BackendCapabilities(
+            supports_per_core_freq=False,
+            gpu_source="nvidia",
+        )
+
+    def read_gpus(self) -> list[GpuSample] | None:
+        return read_nvidia_gpus()
+
+
+_WINDOWS_SENSORS_ENV = "HW_TUI_ENABLE_WINDOWS_SENSORS"
+
+
+def default_backends() -> tuple[TelemetryBackend, ...]:
+    """Return the telemetry backends in deterministic order."""
+
+    backends: list[TelemetryBackend] = [PsutilCpuBackend(), NvidiaGpuBackend()]
+    if _WINDOWS_SENSORS_ENV in os.environ:
+        from .backends import windows_sensors
+
+        if windows_sensors.windows_sensors_enabled():
+            backends.append(windows_sensors.WindowsSensorBackend())
+    return tuple(backends)
+
+
+def collect_snapshot(
+    backends: Iterable[TelemetryBackend] | None = None,
+) -> HardwareSnapshot:
     """Collect a complete CPU/GPU snapshot for the current platform."""
 
-    return HardwareSnapshot(
-        platform_label=platform.system() or "Unknown",
-        cores=read_cpu_cores(),
-        gpus=read_nvidia_gpus(),
-    )
+    selected = default_backends() if backends is None else backends
+    registry = BackendRegistry(selected)
+    return registry.collect(platform.system() or "Unknown")
 
 
 def _read_nvidia_device(module: object, handle: object, index: int) -> GpuSample:

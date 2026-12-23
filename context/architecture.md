@@ -14,9 +14,10 @@
 
 - `src/hw_tui/` — Application package root and CLI entrypoint (`app.py:main`)
 - `src/hw_tui/models.py` — Typed snapshot dataclasses (`CoreSample`, `GpuSample`, `HardwareSnapshot`)
-- `src/hw_tui/collector.py` — Hardware polling and platform/sensor adapter logic (isolated from UI)
+- `src/hw_tui/collector.py` — Hardware polling, default backend wiring, and platform/sensor adapter logic (isolated from UI)
+- `src/hw_tui/backends/` — Narrow `TelemetryBackend` contract, capability flags, deterministic merging registry, and opt-in Windows sensor fallback (`windows_sensors.py`)
 - `src/hw_tui/exporter.py` — Opt-in CSV/JSONL snapshot serialization and atomic file writing
-- `tests/` — Unit and smoke tests for collectors, fallbacks, snapshot formatting, and exports
+- `tests/` — Unit and smoke tests for collectors, backend registry, fallbacks, snapshot formatting, and exports
 
 ## Storage Model
 
